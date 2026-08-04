@@ -68,8 +68,25 @@
                 'face (get-text-property 0 'face num))))
 
 (after! persp-mode
+  (defun my/workspace-tab-bar-tab (name index current-name)
+    "Return tab-bar keymap entries for workspace NAME at INDEX, mouse-1 to switch."
+    (append
+     (when (> index 1)
+       `((,(intern (format "sep-%d" index)) menu-item " " ignore)))
+     `((,(intern (format "workspace-%d" index))
+        menu-item
+        ,(propertize (format " [%d] %s " index name)
+                     'face (if (equal name current-name)
+                               '+workspace-tab-selected-face
+                             '+workspace-tab-face))
+        ,(lambda () (interactive) (+workspace/switch-to (1- index)))
+        :help ,(format "Switch to workspace %s" name)))))
+
   (defun my/workspace-tab-bar-items ()
-    `((workspaces menu-item ,(+workspace--tabline) ignore)))
+    (let ((current-name (+workspace-current-name)))
+      (cl-loop for name in (+workspace-list-names)
+               for i from 1
+               append (my/workspace-tab-bar-tab name i current-name))))
   ;; tab-bar caches items by their text; switching workspaces only changes
   ;; which entry is *highlighted* (faces, not text), so the bar never
   ;; redraws. Emitting the current name invisibly busts the cache.
