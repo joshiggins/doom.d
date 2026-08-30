@@ -30,6 +30,62 @@
       :desc "Window 9" "9" #'winum-select-window-9
       :desc "Treemacs" "0" #'treemacs-select-window)
 
+;; focus the new window after a split (evil parks point in the old one)
+(setq evil-split-window-below t
+      evil-vsplit-window-right t)
+
+;; ...and ask what to put in it, instead of cloning the current buffer
+(defun my/split-magit-here ()
+  "Open `magit-status' in the selected window."
+  (require 'magit)
+  (let ((magit-display-buffer-function
+         (lambda (buffer) (display-buffer buffer '(display-buffer-same-window)))))
+    (call-interactively #'magit-status)))
+
+(defvar my/split-actions
+  `(("empty buffer" . ,#'evil-buffer-new)
+    ("find file"    . ,(lambda () (call-interactively #'find-file)))
+    ("vterm"        . ,(lambda () (+vterm/here nil)))
+    ("magit"        . ,#'my/split-magit-here)
+    ("same buffer"  . ,#'ignore))
+  "What `my/split-read-action' offers, as an alist of label to thunk.")
+
+(defun my/split-read-action ()
+  "Ask what to open in a new split. Returns a function of no arguments."
+  ;; keep the candidates in the order above rather than vertico's default sort
+  (let ((table (lambda (str pred action)
+                 (if (eq action 'metadata)
+                     '(metadata (display-sort-function . identity)
+                                (cycle-sort-function . identity))
+                   (complete-with-action action my/split-actions str pred)))))
+    (cdr (assoc (completing-read "Open in new window: " table nil t)
+                my/split-actions))))
+
+(defun my/split-window-with-action (split-fn &optional count)
+  "Ask what to open, split with SPLIT-FN and COUNT, then fill the new window.
+Aborting the action (e.g. C-g at the file prompt) closes the new window again."
+  (let ((action (my/split-read-action)))
+    (funcall split-fn count)
+    (condition-case nil
+        (funcall action)
+      (quit (delete-window)))))
+
+(defun my/window-split (&optional count)
+  "Split the window below, choosing what to open in it."
+  (interactive "P")
+  (my/split-window-with-action #'evil-window-split count))
+
+(defun my/window-vsplit (&optional count)
+  "Split the window to the right, choosing what to open in it."
+  (interactive "P")
+  (my/split-window-with-action #'evil-window-vsplit count))
+
+(map! :map evil-window-map
+      :desc "Split window"           "s" #'my/window-split
+      :desc "Split window (clone)"   "S" #'evil-window-split
+      :desc "Split window vertically"         "v" #'my/window-vsplit
+      :desc "Split window vertically (clone)" "V" #'evil-window-vsplit)
+
 ;; show modeline in vterm
 (remove-hook 'vterm-mode-hook #'mode-line-invisible-mode)
 
@@ -97,6 +153,61 @@
                          tab-bar-format-align-right
                          my/workspace-tab-bar-cache-key))
   (tab-bar-mode +1))
+
+;; daemon sessions: reconnect to the workspace you left, layout and all.
+;; Doom hands every new frame a fresh, empty workspace and kills it again when
+;; the frame dies, so quitting a lone emacsclient frame with `SPC q q' throws
+;; the layout away. Instead, keep the last frame's workspace and reattach to it.
+(after! persp-mode
+  (defvar my/workspaces-last-frame-workspace nil
+    "Workspace the last client frame was on when it went away.")
+
+  (defun my/workspaces-reattach-frame-fn (frame &optional new-frame-p)
+    "Reattach FRAME to the workspace the last frame was on.
+Falls back to Doom's `+workspaces-associate-frame-fn' when other frames are
+already open, so extra frames still get a workspace of their own."
+    (when persp-mode
+      (if (cdr-safe (persp-frame-list-without-daemon))
+          (+workspaces-associate-frame-fn frame new-frame-p)
+        (with-selected-frame frame
+          (let ((name (cl-find-if #'+workspace-exists-p
+                                  (list my/workspaces-last-frame-workspace
+                                        persp-last-persp-name
+                                        +workspaces-main))))
+            (if (equal (+workspace-current-name) name)
+                ;; already on it; just put its windows back
+                (persp-restore-window-conf frame (get-frame-persp frame))
+              (+workspace-switch name t)))
+          (set-frame-parameter frame 'workspace (+workspace-current-name))
+          (persp-set-frame-buffer-predicate frame)
+          (run-at-time 0.1 nil #'+workspace/display)))
+      ;; `server-execute' switches the new frame's window to
+      ;; `initial-buffer-choice' (or *scratch*) once the frame is up, which
+      ;; would clobber the buffer we just restored into it. Point it at
+      ;; whatever this frame is already showing -- and only this frame, since
+      ;; the setting outlives the connection.
+      (when new-frame-p
+        (setq initial-buffer-choice
+              (lambda ()
+                (and (frame-live-p frame)
+                     (eq frame (selected-frame))
+                     (window-buffer (frame-selected-window frame))))))))
+
+  (defun my/workspaces-keep-last-workspace-h (&optional frame)
+    "Kill FRAME's workspace as Doom does, unless it's the last frame standing.
+The last one is remembered instead, for the next client to reattach to."
+    (if (cdr-safe (persp-frame-list-without-daemon))
+        (+workspaces-delete-associated-workspace-h frame)
+      (let ((name (safe-persp-name (get-frame-persp (or frame (selected-frame))))))
+        (setq my/workspaces-last-frame-workspace
+              (unless (equal name persp-nil-name) name)))))
+
+  (setq persp-emacsclient-init-frame-behaviour-override
+        #'my/workspaces-reattach-frame-fn)
+  (remove-hook 'delete-frame-functions #'+workspaces-delete-associated-workspace-h)
+  (remove-hook 'server-done-hook       #'+workspaces-delete-associated-workspace-h)
+  (add-hook 'delete-frame-functions #'my/workspaces-keep-last-workspace-h)
+  (add-hook 'server-done-hook       #'my/workspaces-keep-last-workspace-h))
 
 ;; Some functionality uses this to identify you, e.g. GPG configuration, email
 ;; clients, file templates and snippets. It is optional.
