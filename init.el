@@ -14,6 +14,10 @@
 ;;   Alternatively, press 'gd' (or 'C-c c d') on a module to browse its
 ;;   directory (for easy access to its source code).
 
+;; the daemon runs with --no-site-file as site-start warns before this file loads
+(unless site-run-file
+  (load "site-start" t t))
+
 (doom! :input
        ;;bidi              ; (tfel ot) thgir etirw uoy gnipleh
        ;;chinese
