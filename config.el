@@ -17,6 +17,43 @@
 (after! treemacs
   (treemacs-follow-mode 1))
 
+;; open files from the sidebar in the last used window that isn't a terminal
+(defun my/treemacs-target-window ()
+  "Return the most recently used window fit to show a file from treemacs."
+  (let (best)
+    (dolist (win (window-list (selected-frame) 'never) best)
+      (unless (or (window-dedicated-p win)
+                  (window-parameter win 'window-side)
+                  (with-current-buffer (window-buffer win)
+                    (derived-mode-p 'vterm-mode 'treemacs-mode)))
+        (when (or (null best)
+                  (> (window-use-time win) (window-use-time best)))
+          (setq best win))))))
+
+(after! treemacs
+  (defun my/treemacs-visit-node (&optional arg)
+    "Open the current file or tag in `my/treemacs-target-window'."
+    (interactive "P")
+    (run-hook-with-args
+     'treemacs-after-visit-functions
+     (treemacs--execute-button-action
+      :window (my/treemacs-target-window)
+      :file-action (find-file (treemacs-safe-button-get btn :path))
+      :dir-action (dired (treemacs-safe-button-get btn :path))
+      :tag-section-action (treemacs--visit-or-expand/collapse-tag-node btn arg nil)
+      :tag-action (treemacs--goto-tag btn)
+      :window-arg arg
+      :ensure-window-split t
+      :no-match-explanation "Node is neither a file, a directory or a tag - nothing to do here.")))
+
+  (setq treemacs-default-visit-action #'my/treemacs-visit-node)
+  (dolist (state '(file-node-open file-node-closed))
+    (setf (alist-get state treemacs-doubleclick-actions-config)
+          #'my/treemacs-visit-node))
+
+  ;; single click runs the double click action: toggle dirs, open files
+  (define-key treemacs-mode-map [mouse-1] #'treemacs-single-click-expand-action))
+
 ;; shortcuts to select window
 (map! :leader
       :desc "Window 1" "1" #'winum-select-window-1
