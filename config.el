@@ -274,6 +274,9 @@ The last one is remembered instead, for the next client to reattach to."
 ;; bitmap font in graphical frames
 (setq doom-font (font-spec :family "Terminus" :size 20))
 
+;; must fit the 16 ascent and 4 descent of terminus as a taller glyph grows the line
+(setq doom-symbol-font (font-spec :family "Adwaita Mono" :size 14))
+
 ;; There are two ways to load a theme. Both assume the theme is installed and
 ;; available. You can either set `doom-theme' or manually load a theme with the
 ;; `load-theme' function. This is the default:
