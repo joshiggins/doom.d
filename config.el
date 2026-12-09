@@ -126,6 +126,10 @@ Aborting the action (e.g. C-g at the file prompt) closes the new window again."
 ;; show modeline in vterm
 (remove-hook 'vterm-mode-hook #'mode-line-invisible-mode)
 
+;; raise vterm scrollback to its hard cap
+(after! vterm
+  (setq vterm-max-scrollback 100000))
+
 ;; modeline status plain text instead of the circled icon
 (setq doom-modeline-modal-icon nil)
 
